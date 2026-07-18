@@ -1,0 +1,5 @@
+google-genai
+pydantic
+numpy
+python-dotenv
+pymupdf
