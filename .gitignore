@@ -1,6 +1,9 @@
 venv/
 __pycache__/
+src/tests/__pycache/
 *.pyc
 .env
 data/raw/*.pdf
 .DS_Store
+data/*.json
+data/*.npy
