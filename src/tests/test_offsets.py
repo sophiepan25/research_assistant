@@ -1,20 +1,34 @@
 import json
+
 import fitz
+import pytest
 
-chunks = json.loads(open("data/chunks.json").read())
-papers = {p["id"]: p for p in json.loads(open("data/papers.json").read())}
+from src.config import CHUNKS_JSON, DATA_DIR, PAPERS_JSON
 
-for chunk in chunks:
-    paper = papers[chunk["paper_id"]]
-    doc = fitz.open(f"data/raw/{paper['filename']}")
-    page_text = doc[chunk["page_num"] - 1].get_text()
+@pytest.mark.skipif(
+    not CHUNKS_JSON.exists() or not PAPERS_JSON.exists(),
+    reason="requires ingested papers in data/",
+)
+def test_chunk_offsets_match_source_text():
+    chunks = json.loads(CHUNKS_JSON.read_text())
+    papers = {
+        paper["id"]: paper
+        for paper in json.loads(PAPERS_JSON.read_text())
+    }
 
-    actual = page_text[chunk["char_start"]:chunk["char_end"]]
-    expected = chunk["text"]
+    assert chunks, "data/chunks.json contains no chunks"
 
-    if actual.strip() != expected.strip():
-        print(f"MISMATCH in {chunk['id']}:")
-        print(f"  stored text: {expected[:60]!r}")
-        print(f"  actual at offset: {actual[:60]!r}")
+    for chunk in chunks:
+        paper = papers[chunk["paper_id"]]
+        pdf_path = DATA_DIR / "raw" / paper["filename"]
 
-print("chunks match offsets")
+        with fitz.open(pdf_path) as document:
+            page_text = document[chunk["page_number"] - 1].get_text()
+
+        actual = page_text[chunk["char_start"]:chunk["char_end"]]
+        expected = chunk["text"]
+
+        assert actual.strip() == expected.strip(), (
+            f"Offset mismatch for {chunk['id']} "
+            f"on page {chunk['page_number']}"
+        )

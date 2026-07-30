@@ -4,9 +4,7 @@ import re
 import hashlib
 from pathlib import Path
 
-RAW_DIR = Path("data/raw")
-PAPERS_JSON = Path("data/papers.json")
-CHUNKS_JSON = Path("data/chunks.json")
+from src.config import CHUNKS_JSON, PAPERS_JSON, RAW_DIR
 
 
 def hash_file(path: Path) -> str:
@@ -68,10 +66,10 @@ def ingest_pdf(pdf_path: Path):
 
     chunks = []
     if CHUNKS_JSON.exists():
-        chunks = json.loads(CHUNKS_JSON.read_text)
+        chunks = json.loads(CHUNKS_JSON.read_text())
 
     chunk_counter = len(chunks)
-    for page_num, page in enumerate(doc, start= 1):
+    for page_number, page in enumerate(doc, start= 1):
         page_text = page.get_text()
         page_chunks = chunk_by_paragraph(page_text)
 
@@ -80,7 +78,7 @@ def ingest_pdf(pdf_path: Path):
             chunks.append({
                 "id": f"chunk_{chunk_counter:04d}",
                 "paper_id": paper_id,
-                "page_num": page_num,
+                "page_number": page_number,
                 "char_start": start,
                 "char_end": end,
                 "text": text

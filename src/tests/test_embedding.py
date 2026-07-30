@@ -1,52 +1,118 @@
 import json
-import numpy as np
-from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
-from src.embed import embed_all_chunks
+from src import embed
+from src.config import CHUNKS_JSON, QDRANT_COLLECTION
 
 
-def make_fake_chunks(n):
-    return [{"id": f"chunk_{i:04d}", "text": f"Sample text {i}"} for i in range(n)]
+class FakeQdrant:
+    def __init__(self, pages):
+        self.pages = iter(pages)
+        self.upserted = []
+
+    def collection_exists(self, collection_name):
+        return True
+
+    def scroll(self, **kwargs):
+        return next(self.pages)
+
+    def upsert(self, collection_name, points):
+        assert collection_name == QDRANT_COLLECTION
+        self.upserted.extend(points)
+
+    def count(self, collection_name):
+        return SimpleNamespace(count=len(self.upserted))
 
 
-def test_skips_already_embedded_chunks(tmp_path, monkeypatch):
-    # point the module at a temp directory instead of the real data/ folder
+def make_chunks(n):
+    return [
+        {
+            "id": f"chunk_{i:04d}",
+            "paper_id": "paper_1",
+            "page_number": i + 1,
+            "text": f"Sample text {i}",
+        }
+        for i in range(n)
+    ]
+
+
+def test_get_already_embedded_ids_reads_all_scroll_pages():
+    qdrant = FakeQdrant(
+        [
+            (
+                [
+                    SimpleNamespace(payload={"chunk_id": "chunk_0001"}),
+                    SimpleNamespace(payload={"chunk_id": "chunk_0002"}),
+                ],
+                "next-page",
+            ),
+            (
+                [SimpleNamespace(payload={"chunk_id": "chunk_0003"})],
+                None,
+            ),
+        ]
+    )
+    embed.qdrant = qdrant
+
+    assert embed.get_already_embedded_ids() == {
+        "chunk_0001",
+        "chunk_0002",
+        "chunk_0003",
+    }
+
+
+def test_embed_all_chunks_only_upserts_new_chunks(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    Path("data").mkdir()
-    Path("data/chunks.json").write_text(json.dumps(make_fake_chunks(3)))
-    Path("data/chunk_embedding_ids.json").write_text(json.dumps(["chunk_0000", "chunk_0001"]))
-    np.save("data/chunk_embeddings.npy", np.zeros((2, 8)))
+    CHUNKS_JSON.parent.mkdir()
+    CHUNKS_JSON.write_text(json.dumps(make_chunks(3)))
 
-    with patch("src.embed.embed_texts", return_value=[[0.1] * 8]) as mock_embed:
-        embed_all_chunks(batch_size=10)
-        # only the ONE new chunk (chunk_0002) should have been sent to the API
-        mock_embed.assert_called_once()
-        called_texts = mock_embed.call_args[0][0]
-        assert len(called_texts) == 1
+    qdrant = FakeQdrant(
+        [
+            (
+                [SimpleNamespace(payload={"chunk_id": "chunk_0001"})],
+                None,
+            )
+        ]
+    )
+    embed.qdrant = qdrant
+
+    with patch("src.embed.embed_texts", return_value=[[0.1] * 4, [0.2] * 4]):
+        with patch("src.embed.time.sleep"):
+            embed.embed_all_chunks(batch_size=10)
+
+    assert len(qdrant.upserted) == 2
+    assert [point.id for point in qdrant.upserted] == [0, 2]
+    assert [point.payload["chunk_id"] for point in qdrant.upserted] == [
+        "chunk_0000",
+        "chunk_0002",
+    ]
+    assert all(isinstance(point.id, int) for point in qdrant.upserted)
+    assert qdrant.upserted[0].payload["page_number"] == 1
 
 
-def test_no_api_call_when_nothing_new(tmp_path, monkeypatch):
+def test_embed_all_chunks_makes_no_embedding_call_when_all_ids_exist(
+    tmp_path, monkeypatch
+):
     monkeypatch.chdir(tmp_path)
-    Path("data").mkdir()
-    chunks = make_fake_chunks(2)
-    Path("data/chunks.json").write_text(json.dumps(chunks))
-    Path("data/chunk_embedding_ids.json").write_text(json.dumps(["chunk_0000", "chunk_0001"]))
-    np.save("data/chunk_embeddings.npy", np.zeros((2, 8)))
+    CHUNKS_JSON.parent.mkdir()
+    CHUNKS_JSON.write_text(json.dumps(make_chunks(2)))
+
+    qdrant = FakeQdrant(
+        [
+            (
+                [
+                    SimpleNamespace(payload={"chunk_id": "chunk_0000"}),
+                    SimpleNamespace(payload={"chunk_id": "chunk_0001"}),
+                ],
+                None,
+            )
+        ]
+    )
+    embed.qdrant = qdrant
 
     with patch("src.embed.embed_texts") as mock_embed:
-        embed_all_chunks()
-        mock_embed.assert_not_called()  # nothing new, should skip the API entirely
+        embed.embed_all_chunks()
 
-
-def test_ids_and_vectors_stay_aligned(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    Path("data").mkdir()
-    Path("data/chunks.json").write_text(json.dumps(make_fake_chunks(3)))
-
-    with patch("src.embed.embed_texts", return_value=[[0.1]*4, [0.2]*4, [0.3]*4]):
-        embed_all_chunks(batch_size=10)
-
-    ids = json.loads(Path("data/chunk_embedding_ids.json").read_text())
-    vectors = np.load("data/chunk_embeddings.npy")
-    assert len(ids) == vectors.shape[0]  # every id has a matching row
+    mock_embed.assert_not_called()
+    assert qdrant.upserted == []

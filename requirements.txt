@@ -3,3 +3,4 @@ pydantic
 numpy
 python-dotenv
 pymupdf
+qdrant-client

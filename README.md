@@ -1,4 +1,4 @@
-# Research Assistant (Stage 1)
+# Research Assistant
 
 A RAG-based research assistant that lets you ask questions about ingested papers and get answers with **verifiable, verbatim citations** — every quote is pulled directly from the source PDF, never generated or paraphrased by the LLM.
 
@@ -33,6 +33,16 @@ Create a `.env` file in the project root:
 ```
 GEMINI_API_KEY=your_key_here
 ```
+
+Start the local Qdrant database with Docker Compose:
+
+```bash
+docker compose up -d
+```
+
+Qdrant stores its database in the named Docker volume `qdrant_storage`, so the
+data persists when the container is stopped or recreated. The volume is removed
+only if you explicitly run `docker compose down -v` or delete it manually.
 
 Get a free API key at [Google AI Studio](https://aistudio.google.com) — no credit card required.
 

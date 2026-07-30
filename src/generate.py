@@ -1,16 +1,10 @@
-import json
-import os
-from pathlib import Path
-from dotenv import load_dotenv
 from pydantic import BaseModel
 from google import genai
 from google.genai import types
 
-load_dotenv()
-client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
+from src.config import GENERATION_MODEL, GEMINI_API_KEY
 
-CHUNKS_JSON = Path("data/chunks.json")
-MODEL = "gemini-3.5-flash"
+client = genai.Client(api_key=GEMINI_API_KEY)
 
 class Citation(BaseModel):
     claim: str
@@ -23,7 +17,7 @@ class Answer(BaseModel):
 def build_prompt(question: str, chunks: list[dict]) -> str:
     context_blocks = []
     for c in chunks:
-        context_blocks.append(f"[chunk_id {c['id']}] (page {c['page_num']})\n{c['text']}")
+        context_blocks.append(f"[chunk_id {c['id']}] (page {c['page_number']})\n{c['text']}")
     context = "\n\n---\n\n".join(context_blocks)
     return f"""You are a research assistant. Answer the question using ONLY the context below.
 For every factual claim, cite the chunk_id it came from.
@@ -55,7 +49,7 @@ def resolve_citations(parsed: Answer, chunks: list[dict]) -> dict:
         resolved_citations.append({
             "claim": citation.claim,
             "chunk_id": citation.chunk_id,
-            "page_num": chunk["page_num"],
+            "page_number": chunk["page_number"],
             "quote": chunk["text"],
         })
 
@@ -69,7 +63,7 @@ def generate_answer(question: str, chunks: list[dict]) -> dict:
     prompt = build_prompt(question, chunks)
 
     response = client.models.generate_content(
-        model=MODEL,
+        model=GENERATION_MODEL,
         contents = prompt,
         config = types.GenerateContentConfig(
             response_mime_type="application/json",
@@ -89,8 +83,9 @@ if __name__ == "__main__":
 
     print(f"\nAnswer: {result['answer_text']}\n")
     print("Sources:")
-    for c in result["citations"]:   
-        print(f"\n[page {c['page_num']}] (chunk {c['chunk_id']})")
+    for c in result["citations"]:
+           
+        print(f"\n[page {c['page_number']}] (chunk {c['chunk_id']})")
         print(f'  "{c["quote"]}"')
 
     if result["unverified_claims"]:

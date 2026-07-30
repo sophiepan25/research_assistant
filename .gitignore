@@ -7,3 +7,4 @@ data/raw/*.pdf
 .DS_Store
 data/*.json
 data/*.npy
+qdrant_storage/

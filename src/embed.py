@@ -1,35 +1,73 @@
 import json
-import os
-import numpy as np
-from pathlib import Path
-from dotenv import load_dotenv
 from google import genai
 from google.genai import types
+from qdrant_client import QdrantClient
+from qdrant_client.models import Distance, VectorParams, PointStruct
+import time
 
-load_dotenv()
-client = genai.Client(api_key = os.getenv("GEMINI_API_KEY"))
+from src.config import (
+    CHUNKS_JSON,
+    EMBEDDING_BATCH_SIZE,
+    EMBEDDING_DIMENSION,
+    EMBEDDING_MODEL,
+    EMBEDDING_RATE_LIMIT_DELAY,
+    GEMINI_API_KEY,
+    QDRANT_COLLECTION,
+    QDRANT_HOST,
+    QDRANT_PORT,
+    QDRANT_SCROLL_PAGE_SIZE,
+)
 
-CHUNKS_JSON = Path("data/chunks.json")
-EMBEDDINGS_NPY = Path("data/chunk_embeddings.npy")
-EMBEDDINGS_IDS_JSON = Path("data/chunk_embedding_ids.json")
+client = genai.Client(api_key=GEMINI_API_KEY)
+qdrant = QdrantClient(host=QDRANT_HOST, port=QDRANT_PORT)
 
-MODEL = "gemini-embedding-001"
+def ensure_collection():
+    if not qdrant.collection_exists(QDRANT_COLLECTION):
+        qdrant.create_collection(
+            collection_name=QDRANT_COLLECTION,
+            vectors_config=VectorParams(
+                size=EMBEDDING_DIMENSION,
+                distance=Distance.COSINE,
+            ),
+        )
 
 def embed_texts(texts: list[str]) -> list[list[float]]:
     result = client.models.embed_content(
-        model = MODEL,
+        model=EMBEDDING_MODEL,
         contents = texts,
         config = types.EmbedContentConfig(task_type = "RETRIEVAL_DOCUMENT")
     )
-
     return [e.values for e in result.embeddings]
 
-def embed_all_chunks(batch_size: int = 20):
+def get_already_embedded_ids() -> set[str]:
+    """Return the chunk IDs already stored in the Qdrant collection."""
+    embedded_ids: set[str] = set()
+    offset = None
+
+    while True:
+        points, offset = qdrant.scroll(
+            collection_name=QDRANT_COLLECTION,
+            limit=QDRANT_SCROLL_PAGE_SIZE,
+            offset=offset,
+            with_payload=["chunk_id"],
+            with_vectors=False,
+        )
+
+        for point in points:
+            chunk_id = (point.payload or {}).get("chunk_id")
+            if chunk_id is not None:
+                embedded_ids.add(chunk_id)
+
+        if offset is None:
+            break
+
+    return embedded_ids
+
+def embed_all_chunks(batch_size: int = EMBEDDING_BATCH_SIZE):
+    ensure_collection()
     chunks = json.loads(CHUNKS_JSON.read_text())
 
-    already_embedded_ids = set()
-    if EMBEDDINGS_IDS_JSON.exists():
-        already_embedded_ids = set(json.loads(EMBEDDINGS_IDS_JSON.read_text()))
+    already_embedded_ids = get_already_embedded_ids()
 
     chunks_to_embed = [c for c in chunks if c["id"] not in already_embedded_ids]
 
@@ -37,36 +75,37 @@ def embed_all_chunks(batch_size: int = 20):
         print("All chunks already embedded.")
         return
     
-    print(f"Embedding {len(chunks_to_embed)} new chunks")
+    print(f"Embedding {len(chunks_to_embed)} new chunks...")
 
-    new_vectors = []
-    new_ids = []
 
     for i in range(0, len(chunks_to_embed), batch_size):
         batch = chunks_to_embed[i:i+batch_size]
         texts = [c["text"] for c in batch]
         vectors = embed_texts(texts)
 
-        new_vectors.extend(vectors)
-        new_ids.extend([c["id"] for c in batch])
-        print(f" embedded {i + len(batch)}/{len(chunks_to_embed)}")
+        points = [
+            PointStruct(
+                id=int(c["id"].removeprefix("chunk_")),
+                vector = vec,
+                payload = {
+                    "chunk_id": c["id"],
+                    "paper_id": c["paper_id"],
+                    "page_number": c["page_number"],
+                    "text": c["text"]
+                },
+            )
+            for c, vec in zip(batch, vectors)
+        ]
+        qdrant.upsert(collection_name=QDRANT_COLLECTION, points=points)
 
-    #merge new data with existing if it exists
-    if EMBEDDINGS_NPY.exists():
-        existing_vectors = np.load(EMBEDDINGS_NPY)
-        existing_ids  = json.loads(EMBEDDINGS_IDS_JSON.read_text())
-        all_vectors = np.vstack([existing_vectors, np.array(new_vectors)])
-        all_ids = existing_ids + new_ids
+        print(f"  embedded {i + len(batch)}/{len(chunks_to_embed)}")
+        time.sleep(EMBEDDING_RATE_LIMIT_DELAY)
 
-    else:
-        all_vectors = np.array(new_vectors)
-        all_ids = new_ids
+    print(
+        f"Done. Collection now has "
+        f"{qdrant.count(QDRANT_COLLECTION).count} chunks."
+    )
 
-    np.save(EMBEDDINGS_NPY, all_vectors)
-    EMBEDDINGS_IDS_JSON.write_text(json.dumps(all_ids, indent = 2))
-    
-    print(f"Saved {len(all_ids)} total embeddings.")
-    return
 
 if __name__ == "__main__":
     embed_all_chunks()
