@@ -68,6 +68,34 @@ python -m src.retrieve --top-k 5   # run retrieval directly
 python -m src.generate             # run generation directly
 ```
 
+## FastAPI backend
+
+Start the API development server with:
+
+```bash
+venv/bin/uvicorn api.main:app --reload
+```
+
+The API is available at `http://localhost:8000`, with interactive documentation at `http://localhost:8000/docs`.
+
+Current endpoints:
+
+```text
+GET  /health       confirm that the API is running
+GET  /papers       list ingested paper metadata
+POST /questions    retrieve chunks and generate a cited answer
+```
+
+Example request:
+
+```bash
+curl -X POST http://localhost:8000/questions \
+  -H 'Content-Type: application/json' \
+  -d '{"question":"What was the main finding?","top_k":5}'
+```
+
+The API currently wraps the existing retrieval and generation functions. A future frontend will call this API rather than importing Python code directly.
+
 ## Configuration
 
 `src/config.py` centralizes data paths, Qdrant connection settings, Gemini models, embedding dimensions, batch settings, and default retrieval count.
@@ -101,6 +129,9 @@ research_assistant/
 │       ├── test_generate.py  # citation and prompt behavior
 │       ├── test_offsets.py   # optional real-PDF offset integration test
 │       └── test_retrieve.py  # mocked Qdrant retrieval behavior
+├── api/
+│   ├── main.py               # FastAPI application and HTTP endpoints
+│   └── tests/test_main.py    # API-level tests using TestClient
 ├── docker-compose.yml        # Qdrant service and named persistent volume
 ├── pyproject.toml            # project metadata, dependencies, and pytest config
 ├── requirements.txt          # compatibility dependency list

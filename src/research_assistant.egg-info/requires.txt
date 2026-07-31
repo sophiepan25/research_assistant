@@ -1,0 +1,12 @@
+google-genai
+pydantic
+numpy
+python-dotenv
+pymupdf
+qdrant-client
+fastapi
+uvicorn[standard]
+
+[dev]
+pytest>=7
+httpx

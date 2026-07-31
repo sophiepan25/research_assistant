@@ -4,3 +4,5 @@ numpy
 python-dotenv
 pymupdf
 qdrant-client
+fastapi
+uvicorn[standard]

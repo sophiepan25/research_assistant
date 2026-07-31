@@ -14,11 +14,13 @@ dependencies = [
     "python-dotenv",
     "pymupdf",
     "qdrant-client",
+    "fastapi",
+    "uvicorn[standard]",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=7"]
+dev = ["pytest>=7", "httpx"]
 
 [tool.pytest.ini_options]
-testpaths = ["src/tests"]
+testpaths = ["src/tests", "api/tests"]
 pythonpath = ["."]

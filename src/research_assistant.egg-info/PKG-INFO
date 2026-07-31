@@ -1,0 +1,16 @@
+Metadata-Version: 2.4
+Name: research-assistant
+Version: 0.1.0
+Summary: A RAG-based research assistant with verifiable citations
+Requires-Python: >=3.11
+Requires-Dist: google-genai
+Requires-Dist: pydantic
+Requires-Dist: numpy
+Requires-Dist: python-dotenv
+Requires-Dist: pymupdf
+Requires-Dist: qdrant-client
+Requires-Dist: fastapi
+Requires-Dist: uvicorn[standard]
+Provides-Extra: dev
+Requires-Dist: pytest>=7; extra == "dev"
+Requires-Dist: httpx; extra == "dev"
