@@ -22,5 +22,5 @@ dependencies = [
 dev = ["pytest>=7", "httpx"]
 
 [tool.pytest.ini_options]
-testpaths = ["src/tests", "api/tests"]
+testpaths = ["src/tests", "backend/tests"]
 pythonpath = ["."]

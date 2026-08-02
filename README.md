@@ -17,6 +17,7 @@ Qdrant replaces the old local NumPy vector store. `chunks.json` is still used as
 ## Tech stack
 
 - Python 3.11+
+- Next.js 16, React 19, and TypeScript
 - Google Gemini API for embeddings and answer generation
 - Qdrant for vector storage and similarity search
 - Docker Compose for running Qdrant locally
@@ -24,6 +25,7 @@ Qdrant replaces the old local NumPy vector store. `chunks.json` is still used as
 - Pydantic for structured model responses
 - `python-dotenv` for environment configuration
 - Pytest for automated tests
+- ESLint and Tailwind CSS for frontend development
 
 ## Setup
 
@@ -73,7 +75,7 @@ python -m src.generate             # run generation directly
 Start the API development server with:
 
 ```bash
-venv/bin/uvicorn api.main:app --reload
+venv/bin/uvicorn backend.main:app --reload
 ```
 
 The API is available at `http://localhost:8000`, with interactive documentation at `http://localhost:8000/docs`.
@@ -94,7 +96,25 @@ curl -X POST http://localhost:8000/questions \
   -d '{"question":"What was the main finding?","top_k":5}'
 ```
 
-The API currently wraps the existing retrieval and generation functions. A future frontend will call this API rather than importing Python code directly.
+The frontend calls this API over HTTP. During development, FastAPI allows requests from the frontend origin at `http://localhost:3000`. The frontend uses `http://localhost:8000` by default; set `NEXT_PUBLIC_API_BASE_URL` if the backend runs elsewhere.
+
+## Frontend
+
+Install and run the frontend from its own directory:
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Open `http://localhost:3000`. The frontend sends questions to the FastAPI backend and displays answers, citations, and structured error messages. It currently uses `http://localhost:8000` by default. To point it at another backend, create `frontend/.env.local`:
+
+```text
+NEXT_PUBLIC_API_BASE_URL=http://localhost:8000
+```
+
+The frontend is a separate Node.js application and does not use the Python virtual environment.
 
 ## Configuration
 
@@ -129,9 +149,18 @@ research_assistant/
 │       ├── test_generate.py  # citation and prompt behavior
 │       ├── test_offsets.py   # optional real-PDF offset integration test
 │       └── test_retrieve.py  # mocked Qdrant retrieval behavior
-├── api/
+├── backend/
 │   ├── main.py               # FastAPI application and HTTP endpoints
 │   └── tests/test_main.py    # API-level tests using TestClient
+├── frontend/
+│   ├── src/app/page.tsx      # page title and chatbot page layout
+│   ├── src/app/layout.tsx    # global HTML layout and metadata
+│   ├── src/components/
+│   │   ├── Chatbot.tsx       # conversation state and backend requests
+│   │   ├── QuestionInput.tsx # question textarea and submit behavior
+│   │   └── ConversationHistory.tsx # answers, questions, and citations
+│   ├── package.json           # frontend scripts and dependencies
+│   └── README.md              # frontend-specific instructions
 ├── docker-compose.yml        # Qdrant service and named persistent volume
 ├── pyproject.toml            # project metadata, dependencies, and pytest config
 ├── requirements.txt          # compatibility dependency list
@@ -145,6 +174,14 @@ venv/bin/python -m pytest -q
 ```
 
 Tests mock Gemini and Qdrant, so they do not consume API quota or require a running Qdrant server. The offset test is skipped when no ingested papers exist in `data/`.
+
+Run frontend checks separately:
+
+```bash
+cd frontend
+npm run lint
+npm run build
+```
 
 ## Troubleshooting
 
@@ -169,7 +206,7 @@ The volume is deleted by `docker compose down -v`.
 
 ### Gemini API errors
 
-Confirm that `.env` exists in the project root and contains a valid `GEMINI_API_KEY`. The current implementation does not yet provide friendly retry handling for quota, rate-limit, or temporary Gemini availability errors; those exceptions may still propagate to the CLI.
+Confirm that `.env` exists in the project root and contains a valid `GEMINI_API_KEY`. The FastAPI layer converts retrieval and generation failures into generic `503` responses, but retry handling for quota, rate-limit, and temporary Gemini availability errors is not implemented yet. Those exceptions may still propagate to the CLI.
 
 ### Missing or stale chunk data
 
@@ -187,8 +224,8 @@ python -m pytest -q
 - Ingestion still uses `chunks.json` as an intermediate metadata store; only vector storage has moved to Qdrant.
 - The application assumes one Qdrant collection and a fixed embedding dimension.
 - Existing Qdrant points are not automatically migrated when payload schemas or embedding models change.
-- Gemini API failures and rate limits are not yet converted into friendly user-facing retry messages.
+- The API converts known Gemini failures into structured error responses, but automatic retry/backoff is not implemented yet; CLI errors may still propagate directly.
 - Paragraph-based chunking may handle tables, references, equations, and multi-column PDFs poorly.
 - Citation text comes from retrieved chunks, but the system does not independently verify that a chunk supports its claim.
 - Retrieval performs one query with no query decomposition or agent/tool-calling loop.
-- The interface is currently CLI-only.
+- The frontend currently supports the basic question-and-answer flow only; PDF upload, authentication, conversation persistence, and paper-management screens are not implemented yet.
