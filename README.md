@@ -30,7 +30,7 @@ Qdrant replaces the old local NumPy vector store. `chunks.json` is still used as
 ## Setup
 
 ```bash
-git clone https://github.com/sophiepan25/research_assistant.git
+git clone https://github.com/sophiepan25/RAG_Project.git research_assistant
 cd research_assistant
 python3 -m venv venv
 source venv/bin/activate       # macOS/Linux
@@ -84,6 +84,7 @@ Current endpoints:
 
 ```text
 GET  /health       confirm that the API is running
+POST /papers       upload and index a PDF (multipart field `file`)
 GET  /papers       list ingested paper metadata
 POST /questions    retrieve chunks and generate a cited answer
 ```
@@ -114,7 +115,9 @@ Open `http://localhost:3000`. The frontend sends questions to the FastAPI backen
 NEXT_PUBLIC_API_BASE_URL=http://localhost:8000
 ```
 
-The frontend is a separate Node.js application and does not use the Python virtual environment.
+Choose **Upload PDF** to add a text-based PDF up to 20 MiB. Selecting a file starts indexing immediately. The backend saves the PDF in `data/raw/`, sends extracted text to Gemini for embeddings, and indexes it in Qdrant. Wait for the ready message before asking about the paper. Questions search the shared library. If indexing fails, select the same PDF again to resume without duplicating chunks.
+
+Use one API worker and avoid running CLI ingestion during uploads because both write the same local JSON files. Keep the API local to trusted users. It has no authentication or user isolation.
 
 ## Configuration
 
@@ -179,9 +182,13 @@ Run frontend checks separately:
 
 ```bash
 cd frontend
+npm ci
+npm test
 npm run lint
 npm run build
 ```
+
+GitHub Actions runs the Python suite and frontend checks on pushes and pull requests with Python 3.11 and Node 24. CI uses a placeholder Gemini key and has no deployment step.
 
 ## Troubleshooting
 
@@ -228,4 +235,4 @@ python -m pytest -q
 - Paragraph-based chunking may handle tables, references, equations, and multi-column PDFs poorly.
 - Citation text comes from retrieved chunks, but the system does not independently verify that a chunk supports its claim.
 - Retrieval performs one query with no query decomposition or agent/tool-calling loop.
-- The frontend currently supports the basic question-and-answer flow only; PDF upload, authentication, conversation persistence, and paper-management screens are not implemented yet.
+- Authentication, conversation persistence and paper management beyond upload are not implemented. Scanned PDFs require OCR before upload.

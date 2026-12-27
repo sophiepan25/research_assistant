@@ -15,6 +15,7 @@ dependencies = [
     "pymupdf",
     "qdrant-client",
     "fastapi",
+    "python-multipart",
     "uvicorn[standard]",
 ]
 

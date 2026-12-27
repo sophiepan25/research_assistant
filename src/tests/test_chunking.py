@@ -20,4 +20,6 @@ def test_offsets_point_to_real_text():
         assert text[start:end] == chunk_text  # this is the core guarantee
 
 
-print("success")
+def test_merged_paragraphs_preserve_offsets():
+    text = "  One.\n  \nTwo.\n\nThree.  "
+    assert chunk_by_paragraph(text) == [(text.strip(), 2, len(text) - 2)]

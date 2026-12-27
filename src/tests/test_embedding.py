@@ -3,7 +3,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from src import embed
-from src.config import CHUNKS_JSON, QDRANT_COLLECTION
+from src.config import QDRANT_COLLECTION
 
 
 class FakeQdrant:
@@ -37,7 +37,7 @@ def make_chunks(n):
     ]
 
 
-def test_get_already_embedded_ids_reads_all_scroll_pages():
+def test_get_already_embedded_ids_reads_all_scroll_pages(monkeypatch):
     qdrant = FakeQdrant(
         [
             (
@@ -53,7 +53,7 @@ def test_get_already_embedded_ids_reads_all_scroll_pages():
             ),
         ]
     )
-    embed.qdrant = qdrant
+    monkeypatch.setattr(embed, "qdrant", qdrant)
 
     assert embed.get_already_embedded_ids() == {
         "chunk_0001",
@@ -63,9 +63,8 @@ def test_get_already_embedded_ids_reads_all_scroll_pages():
 
 
 def test_embed_all_chunks_only_upserts_new_chunks(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    CHUNKS_JSON.parent.mkdir()
-    CHUNKS_JSON.write_text(json.dumps(make_chunks(3)))
+    monkeypatch.setattr(embed, "CHUNKS_JSON", tmp_path / "chunks.json")
+    embed.CHUNKS_JSON.write_text(json.dumps(make_chunks(3)))
 
     qdrant = FakeQdrant(
         [
@@ -75,7 +74,7 @@ def test_embed_all_chunks_only_upserts_new_chunks(tmp_path, monkeypatch):
             )
         ]
     )
-    embed.qdrant = qdrant
+    monkeypatch.setattr(embed, "qdrant", qdrant)
 
     with patch("src.embed.embed_texts", return_value=[[0.1] * 4, [0.2] * 4]):
         with patch("src.embed.time.sleep"):
@@ -94,9 +93,8 @@ def test_embed_all_chunks_only_upserts_new_chunks(tmp_path, monkeypatch):
 def test_embed_all_chunks_makes_no_embedding_call_when_all_ids_exist(
     tmp_path, monkeypatch
 ):
-    monkeypatch.chdir(tmp_path)
-    CHUNKS_JSON.parent.mkdir()
-    CHUNKS_JSON.write_text(json.dumps(make_chunks(2)))
+    monkeypatch.setattr(embed, "CHUNKS_JSON", tmp_path / "chunks.json")
+    embed.CHUNKS_JSON.write_text(json.dumps(make_chunks(2)))
 
     qdrant = FakeQdrant(
         [
@@ -109,10 +107,24 @@ def test_embed_all_chunks_makes_no_embedding_call_when_all_ids_exist(
             )
         ]
     )
-    embed.qdrant = qdrant
+    monkeypatch.setattr(embed, "qdrant", qdrant)
 
     with patch("src.embed.embed_texts") as mock_embed:
         embed.embed_all_chunks()
 
     mock_embed.assert_not_called()
     assert qdrant.upserted == []
+
+
+def test_upload_indexes_only_the_requested_paper(tmp_path, monkeypatch):
+    path = tmp_path / "chunks.json"
+    chunks = make_chunks(2)
+    chunks[0]["paper_id"] = "other"
+    path.write_text(json.dumps(chunks))
+    monkeypatch.setattr(embed, "CHUNKS_JSON", path)
+    qdrant = FakeQdrant([([], None)])
+    monkeypatch.setattr(embed, "qdrant", qdrant)
+    with patch.object(embed, "embed_texts", return_value=[[0.1]]) as vectors:
+        embed.embed_all_chunks(paper_id="paper_1")
+    vectors.assert_called_once_with(["Sample text 1"])
+    assert [p.id for p in qdrant.upserted] == [1]

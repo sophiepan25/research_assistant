@@ -63,9 +63,12 @@ def get_already_embedded_ids() -> set[str]:
 
     return embedded_ids
 
-def embed_all_chunks(batch_size: int = EMBEDDING_BATCH_SIZE):
+def embed_all_chunks(batch_size: int = EMBEDDING_BATCH_SIZE, *, paper_id: str | None = None):
     ensure_collection()
     chunks = json.loads(CHUNKS_JSON.read_text())
+
+    if paper_id is not None:
+        chunks = [c for c in chunks if c["paper_id"] == paper_id]
 
     already_embedded_ids = get_already_embedded_ids()
 
@@ -94,12 +97,13 @@ def embed_all_chunks(batch_size: int = EMBEDDING_BATCH_SIZE):
                     "text": c["text"]
                 },
             )
-            for c, vec in zip(batch, vectors)
+            for c, vec in zip(batch, vectors, strict=True)
         ]
         qdrant.upsert(collection_name=QDRANT_COLLECTION, points=points)
 
         print(f"  embedded {i + len(batch)}/{len(chunks_to_embed)}")
-        time.sleep(EMBEDDING_RATE_LIMIT_DELAY)
+        if i + len(batch) < len(chunks_to_embed):
+            time.sleep(EMBEDDING_RATE_LIMIT_DELAY)
 
     print(
         f"Done. Collection now has "

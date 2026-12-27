@@ -12,81 +12,85 @@ def hash_file(path: Path) -> str:
 
 def chunk_by_paragraph(page_text: str, min_len: int = 200):
     chunks = []
-    raw_paragraphs = re.split(r'\n\s*\n', page_text)
-
-    cursor = 0
-    buffer = ""
-    buffer_start = 0
-
-    for par in raw_paragraphs:
-        par_clean = par.strip()
-        if not par_clean:
-            cursor += len(par) + 2
+    start = None
+    end = 0
+    for paragraph in re.split(r"\n\s*\n", page_text):
+        text = paragraph.strip()
+        if not text:
             continue
-            
-        start = page_text.find(par_clean, cursor)
-        if start == -1:
-            start = cursor
-        end = start + len(par_clean)
+        position = page_text.index(text, end)
+        end = position + len(text)
+        if start is None:
+            start = position
+        if end - start >= min_len:
+            chunks.append((page_text[start:end], start, end))
+            start = None
 
-        if not buffer:
-            buffer_start = start
-        buffer += (" " if buffer else "") + par_clean
-
-        if len(buffer) >= min_len:
-            chunks.append((buffer, buffer_start, buffer_start + len(buffer)))
-            buffer = ""
-        
-        cursor = end
-
-    if buffer:
-        chunks.append((buffer, buffer_start, buffer_start + len(buffer)))
+    if start is not None:
+        chunks.append((page_text[start:end], start, end))
     return chunks
 
-def ingest_pdf(pdf_path: Path):
+
+class InvalidPDF(ValueError):
+    pass
+
+
+def _write_json(path: Path, records: list[dict]):
+    staging = path.with_suffix(".json.tmp")
+    staging.write_text(json.dumps(records, indent=2))
+    staging.replace(path)
+
+
+def ingest_pdf(pdf_path: Path, *, upload_title: str | None = None) -> str:
     paper_id = f"paper_{hash_file(pdf_path)}"
-    doc = fitz.open(pdf_path)
-
-    papers = []
-    if PAPERS_JSON.exists():
-        papers = json.loads(PAPERS_JSON.read_text())
-
+    papers = json.loads(PAPERS_JSON.read_text()) if PAPERS_JSON.exists() else []
     if any(p["id"] == paper_id for p in papers):
-        print(f"Already ingested {pdf_path.name}")
-        return
-    
+        return paper_id
+
+    chunks = json.loads(CHUNKS_JSON.read_text()) if CHUNKS_JSON.exists() else []
+    # Recover if a previous run stopped between the two JSON writes.
+    chunks = [c for c in chunks if c["paper_id"] != paper_id]
+    counter = max((int(c["id"].removeprefix("chunk_")) for c in chunks), default=0)
+    new_chunks = []
+    try:
+        with fitz.open(pdf_path) as doc:
+            if not doc.is_pdf or doc.needs_pass:
+                raise InvalidPDF("Choose an unlocked PDF.")
+            pages = len(doc)
+            for number, page in enumerate(doc, start=1):
+                for text, start, end in chunk_by_paragraph(page.get_text()):
+                    counter += 1
+                    new_chunks.append({
+                        "id": f"chunk_{counter:04d}",
+                        "paper_id": paper_id,
+                        "page_number": number,
+                        "char_start": start,
+                        "char_end": end,
+                        "text": text,
+                    })
+    except (fitz.FileDataError, RuntimeError) as exc:
+        raise InvalidPDF("Could not read this PDF.") from exc
+
+    if not new_chunks:
+        raise InvalidPDF("PDF has no extractable text. Try a PDF with selectable text.")
+
+    filename = pdf_path.name
+    if upload_title is not None:
+        RAW_DIR.mkdir(parents=True, exist_ok=True)
+        filename = f"{paper_id}.pdf"
+        pdf_path.replace(RAW_DIR / filename)
+
     papers.append({
         "id": paper_id,
-        "title": pdf_path.stem, 
-        "filename": pdf_path.name,
+        "title": upload_title or pdf_path.stem,
+        "filename": filename,
         "content_hash": paper_id,
-        "num_pages": len(doc)
+        "num_pages": pages,
     })
-    PAPERS_JSON.write_text(json.dumps(papers, indent= 2))
+    _write_json(CHUNKS_JSON, chunks + new_chunks)
+    _write_json(PAPERS_JSON, papers)
+    return paper_id
 
-    chunks = []
-    if CHUNKS_JSON.exists():
-        chunks = json.loads(CHUNKS_JSON.read_text())
-
-    chunk_counter = len(chunks)
-    for page_number, page in enumerate(doc, start= 1):
-        page_text = page.get_text()
-        page_chunks = chunk_by_paragraph(page_text)
-
-        for text, start, end in page_chunks:
-            chunk_counter += 1
-            chunks.append({
-                "id": f"chunk_{chunk_counter:04d}",
-                "paper_id": paper_id,
-                "page_number": page_number,
-                "char_start": start,
-                "char_end": end,
-                "text": text
-            })
-    
-    CHUNKS_JSON.write_text(json.dumps(chunks, indent = 2))
-    print(f"Ingested {pdf_path.name}: {len(doc)} pages, {(2*chunk_counter) - len(chunks)} new chunks")
-    return
 
 if __name__ == "__main__":
     for pdf_file in RAW_DIR.glob("*.pdf"):

@@ -1,12 +1,17 @@
 import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from threading import Lock
 
 import httpx
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from google.genai import errors as gemini_errors
 from pydantic import BaseModel, Field
 
-from src.config import DEFAULT_TOP_K, PAPERS_JSON
+from src.config import DEFAULT_TOP_K, PAPERS_JSON, RAW_DIR
+from src.embed import embed_all_chunks
+from src.ingest import InvalidPDF, ingest_pdf
 from src.generate import generate_answer
 from src.retrieve import search
 
@@ -200,3 +205,38 @@ def list_papers() -> list[dict]:
     if not PAPERS_JSON.exists():
         return []
     return json.loads(PAPERS_JSON.read_text())
+
+
+MAX_PDF_BYTES = 20 * 1024 * 1024
+upload_lock = Lock()
+
+
+@app.post("/papers")
+def upload_paper(file: UploadFile) -> dict[str, str]:
+    name = Path((file.filename or "").replace("\\", "/")).name
+    if not name.lower().endswith(".pdf") or file.file.read(5) != b"%PDF-":
+        raise HTTPException(400, "Choose a valid PDF file.")
+    if file.size is None or file.size > MAX_PDF_BYTES:
+        raise HTTPException(413, "PDF must be 20 MiB or smaller.")
+
+    # Serialize updates to the local JSON files and access to PyMuPDF.
+    with upload_lock:
+        RAW_DIR.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(dir=RAW_DIR) as directory:
+            path = Path(directory) / "upload.pdf"
+            file.file.seek(0)
+            path.write_bytes(file.file.read())
+            try:
+                paper_id = ingest_pdf(path, upload_title=Path(name).stem)
+            except InvalidPDF as exc:
+                raise HTTPException(400, str(exc)) from exc
+
+        try:
+            embed_all_chunks(paper_id=paper_id)
+        except gemini_errors.APIError as exc:
+            raise gemini_http_exception(exc) from exc
+        except Exception as exc:
+            raise HTTPException(
+                503, "PDF saved, but indexing failed. Upload it again to retry."
+            ) from exc
+    return {"paper_id": paper_id}

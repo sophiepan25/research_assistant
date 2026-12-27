@@ -3,26 +3,11 @@
 import { useState } from "react";
 
 import ConversationHistory, {
-  Citation,
   ConversationMessage,
 } from "./ConversationHistory";
 import QuestionInput from "./QuestionInput";
-
-type AnswerResponse = {
-  answer_text: string;
-  citations: Citation[];
-  unverified_claims: { claim: string; chunk_id: string }[];
-};
-
-type ApiError = {
-  code: string;
-  message: string;
-  retryable: boolean;
-  provider_status?: string;
-};
-
-const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000";
+import { askQuestion, requestError, type ApiError } from "../lib/api";
+import PdfUpload from "./PdfUpload";
 
 export default function Chatbot() {
   const [messages, setMessages] = useState<ConversationMessage[]>([]);
@@ -41,34 +26,7 @@ export default function Chatbot() {
     setIsSubmitting(true);
 
     try {
-      const response = await fetch(`${API_BASE_URL}/questions`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          question,
-          top_k: 5,
-        }),
-      });
-
-      const responseBody = await response.json();
-
-      if (!response.ok) {
-        const detail = responseBody.detail;
-        setError(
-          typeof detail === "object" && detail !== null
-            ? detail
-            : {
-                code: "request_failed",
-                message: detail ?? "The request failed.",
-                retryable: response.status >= 500,
-              },
-        );
-        return;
-      }
-
-      const answer = responseBody as AnswerResponse;
+      const answer = await askQuestion(question);
       const assistantMessage: ConversationMessage = {
         id: crypto.randomUUID(),
         role: "assistant",
@@ -80,12 +38,8 @@ export default function Chatbot() {
         ...currentMessages,
         assistantMessage,
       ]);
-    } catch {
-      setError({
-        code: "backend_unreachable",
-        message: "Could not connect to the backend. Is FastAPI running?",
-        retryable: true,
-      });
+    } catch (error) {
+      setError(requestError(error));
     } finally {
       setIsSubmitting(false);
     }
@@ -93,6 +47,7 @@ export default function Chatbot() {
 
   return (
     <section className="flex w-full flex-col gap-6">
+      <PdfUpload />
       <ConversationHistory messages={messages} />
       {error && (
         <div

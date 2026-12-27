@@ -44,7 +44,9 @@ frontend/
 │   ├── page.tsx       # page title and chatbot layout
 │   ├── layout.tsx     # global HTML layout and metadata
 │   └── globals.css    # global styles and Tailwind import
+├── src/lib/api.ts     # FastAPI client
 ├── src/components/
+│   ├── PdfUpload.tsx  # file selection and indexing status
 │   ├── Chatbot.tsx    # conversation state and API requests
 │   ├── QuestionInput.tsx # textarea, Enter submit, Shift+Enter newline
 │   └── ConversationHistory.tsx # questions, answers, and citations
@@ -59,6 +61,7 @@ frontend/
 
 ```bash
 npm run dev       # start development server
+npm test          # run component tests
 npm run lint      # run ESLint
 npm run build     # create a production build
 npm run start     # serve the production build
@@ -68,4 +71,4 @@ npm run start     # serve the production build
 
 The chatbot sends questions to `POST /questions` on the FastAPI backend. It displays generated answers, citations, and structured backend/Gemini error messages. Press `Enter` to submit a question and `Shift+Enter` to insert a newline.
 
-The frontend does not yet implement PDF upload, authentication, conversation persistence, or paper-management screens.
+Selecting **Upload PDF** sends a text-based PDF of up to 20 MiB to `POST /papers`. The status changes when indexing finishes. All questions search the shared library.

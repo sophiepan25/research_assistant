@@ -81,3 +81,21 @@ def test_prompt_includes_question_and_chunk_ids():
     assert "What is X?" in prompt
     assert "chunk_0001" in prompt
     assert "Some text here." in prompt
+
+def test_generate_answer_resolves_provider_output(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from src import generate
+
+    parsed = Answer(
+        answer_text="Energy",
+        citations=[Citation(claim="Energy", chunk_id="chunk_0001")],
+    )
+    provider = Mock(return_value=SimpleNamespace(parsed=parsed))
+    monkeypatch.setattr(generate, "client", SimpleNamespace(
+        models=SimpleNamespace(generate_content=provider)
+    ))
+    result = generate.generate_answer("How?", make_chunks())
+    assert provider.call_args.kwargs["contents"] == build_prompt("How?", make_chunks())
+    assert result["citations"][0]["quote"] == make_chunks()[0]["text"]
