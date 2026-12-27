@@ -30,7 +30,7 @@ Qdrant replaces the old local NumPy vector store. `chunks.json` is still used as
 ## Setup
 
 ```bash
-git clone https://github.com/sophiepan25/RAG_Project.git research_assistant
+git clone https://github.com/sophiepan25/research_assistant.git
 cd research_assistant
 python3 -m venv venv
 source venv/bin/activate       # macOS/Linux
